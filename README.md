@@ -24,7 +24,7 @@
 | Платформа | Выпуск | Где скачать |
 | :--- | :--- | :--- |
 | Windows x64 | 1.0.2 | [MSI, суммы и исходники](https://github.com/morgme/AlzheimerVPN/releases/tag/v1.0.2) |
-| Android 11+ · ARM64 | 2212 Beta | [Release и Update APK](https://github.com/morgme/AlzheimerVPN/releases/tag/android-2212) |
+| Android 11+ · ARM64 | 2212 Beta | [Release APK](https://github.com/morgme/AlzheimerVPN/releases/tag/android-2212) |
 
 ## Установка и обновление
 
@@ -38,7 +38,7 @@
 
 Windows MSI не имеет подписи Authenticode. Сверьте SHA-256 с `SHA256SUMS.txt`: совпадение подтверждает целостность файла, но не издателя.
 
-В Android-релизе `SHA256SUMS.txt` содержит суммы Release и Telegram.txt; хеш Update указан в Assets на GitHub.
+В Android-релизе `SHA256SUMS.txt` содержит суммы Release и Telegram.txt.
 
 ## Исходный код
 
