@@ -1,5 +1,6 @@
 <div align="center">
-<h1>🧠 AlzheimerVPN</h1>
+<img src="AlzheimerVPN-round.png" width="160" alt="AlzheimerVPN">
+  <h1>AlzheimerVPN</h1>
 <p><b>Знакомый VPN-клиент. Свой взгляд на детали.</b></p>
 <p>Независимый форк AmneziaVPN для Windows и Android<br>с акцентом на удобство и оформление интерфейса.</p>
 <p>
