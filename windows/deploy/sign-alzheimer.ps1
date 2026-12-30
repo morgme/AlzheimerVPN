@@ -1,10 +1,10 @@
-param([switch]$Initialize)
+param([switch]$Initialize, [string]$InputApk)
 $ErrorActionPreference = 'Stop'
 $workspace = Split-Path (Split-Path $PSScriptRoot)
 $tools = Join-Path $workspace 'tools'
 $env:JAVA_HOME = (Get-ChildItem "$tools/jdk-17*" -Directory | Select-Object -First 1).FullName
 $platform = "$tools/sdk/build-tools/36.0.0"
-$inputApk = "$workspace/AlzheimerVPN-Android11-arm64-v8a.apk"
+if (!$InputApk) { $InputApk = "$workspace/AlzheimerVPN-Android11-arm64-v8a.apk" }
 $metadata = & "$platform/aapt.exe" dump badging $inputApk
 if ($LASTEXITCODE -or $metadata -match '^application-debuggable' -or
     $metadata[0] -notmatch "^package: name='org.alzheimervpn.android' versionCode='(\d+)'") {

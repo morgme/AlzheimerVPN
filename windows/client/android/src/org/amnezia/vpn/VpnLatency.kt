@@ -21,12 +21,12 @@ internal object VpnLatency {
             cm.getNetworkCapabilities(vpn)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
             cm.getLinkProperties(vpn)?.routes?.any { it.isDefaultRoute } == true
         if (!active()) return null
-        val samples = LongArray(3)
-        val deadline = SystemClock.elapsedRealtimeNanos() + 9_000_000_000L
+        val samples = LongArray(SessionPolicy.SAMPLE_COUNT)
+        val deadline = SystemClock.elapsedRealtimeNanos() + SessionPolicy.BUDGET_MS * 1_000_000L
         fun remaining(): Int {
             val ms = (deadline - SystemClock.elapsedRealtimeNanos()) / 1_000_000
             if (ms <= 0) throw java.net.SocketTimeoutException()
-            return minOf(2500L, ms).toInt()
+            return minOf(SessionPolicy.TIMEOUT_MS, ms).toInt()
         }
         if (tcp) {
             val addresses = vpn.getAllByName(target.host)
@@ -40,16 +40,15 @@ internal object VpnLatency {
                     val start = SystemClock.elapsedRealtimeNanos()
                     socket.connect(destination, timeout)
                     val ns = SystemClock.elapsedRealtimeNanos() - start
-                    samples[i] = ((ns + 500000L) / 1000000L).coerceAtLeast(1L)
+                    samples[i] = SessionPolicy.milliseconds(ns)
                 }
                 remaining()
             }
-            samples.sort()
-            return samples[1].takeIf { active() }
+            return SessionPolicy.median(samples).takeIf { active() }
         }
         val requests = mutableListOf<HttpsURLConnection>()
         try {
-            for (i in -1..2) {
+            for (i in -SessionPolicy.HTTPS_WARMUPS until samples.size) {
                 currentCoroutineContext().ensureActive()
                 if (!active()) return null
                 val request = vpn.openConnection(target, Proxy.NO_PROXY) as HttpsURLConnection
@@ -68,10 +67,9 @@ internal object VpnLatency {
                 request.inputStream.close()
                 remaining()
                 // Discard the warm-up. Keep a median so a single stall cannot dominate.
-                if (i >= 0) samples[i] = ((elapsed + 500000L) / 1000000L).coerceAtLeast(1L)
+                if (i >= 0) samples[i] = SessionPolicy.milliseconds(elapsed)
             }
-            samples.sort()
-            return samples[1].takeIf { active() }
+            return SessionPolicy.median(samples).takeIf { active() }
         } finally {
             requests.forEach { runCatching { it.disconnect() } }
         }

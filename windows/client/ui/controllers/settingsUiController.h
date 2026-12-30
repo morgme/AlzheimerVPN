@@ -44,6 +44,7 @@ public slots:
     QString takeFlagResult(bool expire) const;
     void setLatencyActive(bool enabled, bool tcp);
     int latencyMs() const;
+    QVariantMap desktopUsageTick(bool connected, qint64 start, qint64 last) const;
     void openAndroidVpnSettings();
     QStringList flagCodes() const;
     void toggleAmneziaDns(bool enable);

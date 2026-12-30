@@ -1,12 +1,20 @@
 # AlzheimerVPN для Android и Windows
 
-[Windows x64 · 1.0.2 — установка, ограничения и сборка](WINDOWS.md)
+[Windows x64 · 1.0.3 — установка, ограничения и сборка](WINDOWS.md)
 
 Неофициальный форк [AmneziaVPN 5.1.1.10](https://github.com/amnezia-vpn/amnezia-client/tree/5.1.1.10). Разработчики форка — [@morgme](https://t.me/morgme) и [@pwsanhez_xd](https://t.me/pwsanhez_xd).
 
 [Канал обновлений AlzheimerVPN](https://t.me/AlzheimerVPN)
 
 Пакет Android — `org.alzheimervpn.android`. Данные официального приложения остаются отдельно. Интерфейс реализован на Qt Quick в стиле Material Design 3 Expressive.
+
+## Android 2216 Beta и Windows 1.0.3
+
+В обеих версиях обновлены расчёт задержки, статистика сессий и импорт флагов. В Android из журнала Activity убраны пути к файлам и подробности ошибок конфигурации.
+
+Elixir, OCaml и SPARK (Ada) используются для генерации и проверки правил. Клиенты выполняют их на Kotlin и C++.
+
+Для сверки выполните `elixir common/session_policy/generate.exs` с установленными OCaml и GNAT.
 
 ## Бета 2211 и 2212
 
@@ -56,7 +64,7 @@ Kill Switch открывает настройки VPN в Android. После п�
 
 На подготовленном компьютере откройте PowerShell в корне репозитория и запустите `./deploy/build-alzheimer.ps1`. Сценарий использует соседние папки tools и MinGit, Qt 6.10.3, NDK r27c, Android SDK 36, JDK 17 и Python 3.12. Для обязательной проверки наличия обоих списков поиска шлюза Premium V2 передайте `-RequirePremium`. При смене конфигурации шлюза запускайте сборку с повторным конфигурированием CMake.
 
-Параметр `-Android11` дополнительно создаёт AlzheimerVPN-Android11-arm64-v8a.apk (2212) с minSdk 30. В этом варианте библиотеки AmneziaWG для ARM64 (libwg-go.so, libwg.so, libwg-quick.so) берутся из официального пакета AmneziaVPN 5.1.1.10 Android 11+. Сохраните исходный APK в tools/verified-upstream.apk. Сценарий проверяет SHA-256 перед копированием библиотек в отдельное дерево сборки. Сборка для Android 9+ (2211) использует зависимости Conan.
+Параметр `-Android11` дополнительно создаёт AlzheimerVPN-Android11-arm64-v8a.apk (2216) с minSdk 30. В этом варианте библиотеки AmneziaWG для ARM64 (libwg-go.so, libwg.so, libwg-quick.so) берутся из официального пакета AmneziaVPN 5.1.1.10 Android 11+. Сохраните исходный APK в tools/verified-upstream.apk. Сценарий проверяет SHA-256 перед копированием библиотек в отдельное дерево сборки. Сборка для Android 9+ (2211) использует зависимости Conan.
 
 Результат обычной сборки — AlzheimerVPN-arm64-v8a.apk в родительской папке. Для локального тестирования используется отдельное хранилище tools/alzheimer-debug.jks со стандартным отладочным паролем. Для публикации потребуется собственный защищённый ключ подписи. Вариант OSS ориентирован на Android 9 и новее.
 

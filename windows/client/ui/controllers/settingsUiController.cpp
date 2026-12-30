@@ -13,6 +13,8 @@
 #ifdef Q_OS_WIN
 #include <QBuffer>
 #include <QFileInfo>
+#include "flagLimits.h"
+#include "sessionPolicy.h"
 #include <QImageReader>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -31,50 +33,68 @@ private:
     bool tcp;
     int &result;
     int attempts = 0;
-    QList<int> values;
+    int values[LatencyPolicy::sampleCount] = {};
     QElapsedTimer clock;
+    QElapsedTimer series;
+    QNetworkAccessManager manager;
     QObject *pending = nullptr;
+
+    int elapsedMs() const {
+        return qMax(1, int((clock.nsecsElapsed() + 500000) / 1000000));
+    }
+
     void finish(QObject *request, int value) {
         if (pending != request) return;
         pending = nullptr;
         request->disconnect(this);
         request->deleteLater();
-        if (value > 0) values.append(value);
-        int pause = 180;
-        if (++attempts == 3) {
-            std::sort(values.begin(), values.end());
-            result = values.isEmpty() ? value : values.size() == 2
-                    ? (values.first() + values.last() + 1) / 2 : values[values.size()/2];
-            attempts = 0;
-            values.clear();
-            pause = 30000;
+        if (series.elapsed() >= LatencyPolicy::budgetMs) value = -2;
+        if (value > 0) {
+            if (attempts >= 0) values[attempts] = value;
+            if (++attempts < LatencyPolicy::sampleCount) {
+                QTimer::singleShot(0, this, [this] { sample(); });
+                return;
+            }
+            value = LatencyPolicy::median(values[0], values[1], values[2]);
         }
-        QTimer::singleShot(pause, this, [this] { sample(); });
+        result = value;
+        attempts = 0;
+        series.invalidate();
+        QTimer::singleShot(LatencyPolicy::intervalMs(value), this, [this] { sample(); });
     }
+
     void sample() {
+        if (!series.isValid()) {
+            attempts = tcp ? 0 : -LatencyPolicy::warmups;
+            series.start();
+        }
+        const int timeout = qBound(1, LatencyPolicy::budgetMs - int(series.elapsed()), LatencyPolicy::timeoutMs);
         clock.start();
         if (tcp) {
             auto *socket = new QTcpSocket(this);
             pending = socket;
-            connect(socket, &QTcpSocket::connected, this, [this,socket] {
-                finish(socket, qMax(1,int(clock.elapsed())));
-            });
-            connect(socket, &QTcpSocket::errorOccurred, this, [this,socket] { finish(socket,-1); });
-            QTimer::singleShot(4000, socket, [this,socket] { finish(socket,-2); });
-            socket->connectToHost(QStringLiteral("www.gstatic.com"),443);
+            connect(socket, &QTcpSocket::hostFound, this, [this] { clock.restart(); });
+            connect(socket, &QTcpSocket::connected, this, [this, socket] { finish(socket, elapsedMs()); });
+            connect(socket, &QTcpSocket::errorOccurred, this, [this, socket] { finish(socket, -1); });
+            QTimer::singleShot(timeout, socket, [this, socket] { finish(socket, -2); });
+            socket->connectToHost(QStringLiteral("www.gstatic.com"), 443);
         } else {
-            auto *manager = new QNetworkAccessManager(this);
-            pending = manager;
             QNetworkRequest request(QUrl(QStringLiteral("https://www.gstatic.com/generate_204")));
-            auto *reply = manager->get(request);
-            connect(reply, &QNetworkReply::finished, this, [this,reply,manager] {
+            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+            request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+            request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+            auto *reply = manager.head(request);
+            pending = reply;
+            connect(reply, &QNetworkReply::requestSent, this, [this] { clock.restart(); });
+            connect(reply, &QNetworkReply::finished, this, [this, reply] {
                 const bool ok = reply->error() == QNetworkReply::NoError &&
                     reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 204;
-                finish(manager,ok ? qMax(1,int(clock.elapsed())) : -1);
+                finish(reply, ok ? elapsedMs() : -1);
             });
-            QTimer::singleShot(4000, manager, [this,manager,reply] {
-                reply->disconnect(this);
-                finish(manager,-2);
+            QTimer::singleShot(timeout, reply, [this, reply] {
+                if (pending != reply) return;
+                finish(reply, -2);
+                reply->abort();
             });
         }
     }
@@ -148,25 +168,52 @@ QString SettingsUiController::flagDraft() const
 void SettingsUiController::readDesktopFlag(const QUrl &url)
 {
 #ifdef Q_OS_WIN
-    const QString path = url.toLocalFile();
-    if (path.isEmpty() || path.startsWith("//") || QFileInfo(path).size() > 32 * 1024 * 1024) {
+    const QString path = QDir::fromNativeSeparators(url.toLocalFile());
+    if (!url.isLocalFile() || !url.authority().isEmpty() || path.size() < 4
+        || !path[0].isLetter() || path.mid(1, 2) != ":/" || path.indexOf(':', 2) >= 0) {
         emit desktopFlagReady("error");
         return;
     }
     QThreadPool::globalInstance()->start([path, self = QPointer<SettingsUiController>(this)] {
-        QString value = QStringLiteral("error");
-        QImageReader reader(path);
-        reader.setAutoTransform(true);
-        const QSize size = reader.size();
-        if (size.isValid() && qint64(size.width()) * size.height() <= 60000000 &&
-            QList<QByteArray>{"png","jpeg","webp","bmp"}.contains(reader.format())) {
-            reader.setScaledSize(size.scaled(128,96,Qt::KeepAspectRatio));
+        const QString value = [&path]() -> QString {
+            const QString error = QStringLiteral("error");
+            const QFileInfo info(path);
+            if (!info.isFile() || info.isSymLink() || info.size() > FlagLimits::maxBytes)
+                return error;
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly))
+                return error;
+            QByteArray data = file.read(FlagLimits::maxBytes + 1);
+            if (file.error() != QFileDevice::NoError || !file.atEnd() || data.isEmpty()
+                || data.size() > FlagLimits::maxBytes)
+                return error;
+
+            // Select a decoder before asking Qt for dimensions.
+            QByteArray format;
+            if (data.startsWith("\x89PNG\r\n\x1a\n")) format = "png";
+            else if (data.startsWith("\xff\xd8\xff")) format = "jpeg";
+            else if (data.startsWith("BM")) format = "bmp";
+            else if (data.startsWith("RIFF") && data.mid(8, 4) == "WEBP") format = "webp";
+            else return error;
+
+            QBuffer input(&data);
+            if (!input.open(QIODevice::ReadOnly)) return error;
+            QImageReader reader(&input, format);
+            reader.setAutoDetectImageFormat(false);
+            reader.setAutoTransform(true);
+            const QSize size = reader.size();
+            if (!FlagLimits::accepts(data.size(), size.width(), size.height()))
+                return error;
+            reader.setScaledSize(size.scaled(128, 96, Qt::KeepAspectRatio).expandedTo(QSize(1, 1)));
             QImage image = reader.read();
+            if (image.isNull()) return error;
+            if (image.width() > 128 || image.height() > 96)
+                image = image.scaled(128, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation);
             QBuffer buffer;
-            buffer.open(QIODevice::WriteOnly);
-            if (!image.isNull() && image.save(&buffer,"PNG"))
-                value = QStringLiteral("data:image/png;base64,") + QString::fromLatin1(buffer.data().toBase64());
-        }
+            if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG"))
+                return error;
+            return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(buffer.data().toBase64());
+        }();
         QMetaObject::invokeMethod(QCoreApplication::instance(), [self,value] {
             if (self) emit self->desktopFlagReady(value);
         }, Qt::QueuedConnection);
@@ -214,6 +261,25 @@ void SettingsUiController::setLatencyActive(bool enabled, bool tcp)
     Q_UNUSED(enabled)
     Q_UNUSED(tcp)
     #endif
+#endif
+}
+
+QVariantMap SettingsUiController::desktopUsageTick(bool connected, qint64 start, qint64 last) const
+{
+#ifdef Q_OS_WIN
+    using SessionPolicy::Action;
+    QElapsedTimer timer;
+    timer.start();
+    const qint64 now = timer.msecsSinceReference();
+    const auto action = SessionPolicy::decide(connected, start, last, now);
+    const bool count = action == Action::kACCUMULATE || action == Action::kFINALIZE;
+    return { { "now", now }, { "start", action == Action::kBEGIN_SESSION },
+             { "save", action != Action::kIGNORE }, { "delta", count ? now - last : 0 } };
+#else
+    Q_UNUSED(connected)
+    Q_UNUSED(start)
+    Q_UNUSED(last)
+    return {};
 #endif
 }
 

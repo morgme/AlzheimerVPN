@@ -1,0 +1,8 @@
+project Policies is
+   for Source_Dirs use ("session_policy", "flag_policy");
+   for Source_Files use ("session_policy.ads", "flag_policy.ads");
+   for Object_Dir use external ("ALZ_PROOF_DIR", "obj");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022");
+   end Compiler;
+end Policies;

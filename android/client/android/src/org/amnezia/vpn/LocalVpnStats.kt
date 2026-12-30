@@ -29,7 +29,7 @@ class LocalVpnStats(private val service: VpnService) {
         protocol = label.ifBlank { "_" }
         started = SystemClock.elapsedRealtime()
         locked = if (Build.VERSION.SDK_INT >= 29) service.isLockdownEnabled else null
-        update(newSession = true)
+        update(SessionPolicy.Event.OPENED)
         ticker = scope.launch {
             while (true) {
                 delay(60000)
@@ -42,11 +42,11 @@ class LocalVpnStats(private val service: VpnService) {
     fun stop() {
         if (started == 0L) return
         ticker?.cancel()
-        update(finished = true)
+        update(SessionPolicy.Event.CLOSED)
         started = 0
     }
 
-    private fun update(newSession: Boolean = false, finished: Boolean = false) {
+    private fun update(event: SessionPolicy.Event = SessionPolicy.Event.HEARTBEAT) {
         val now = SystemClock.elapsedRealtime()
         val start = started
         val lockdown = locked
@@ -56,20 +56,22 @@ class LocalVpnStats(private val service: VpnService) {
         writer.execute {
             runCatching {
                 val data = read(file.baseFile)
+                val last = data.optLong("last")
+                val action = SessionPolicy.decide(event, start, data.optLong("start"), last, now)
+                if (action == SessionPolicy.Action.IGNORE) return@execute
+                val newSession = action == SessionPolicy.Action.BEGIN_SESSION
                 if (newSession) {
-                    data.put("sessions", data.optLong("sessions") + 1)
+                    data.put("sessions", SessionPolicy.add(data.optLong("sessions"), 1))
                     data.put("start", start)
-                    data.put("last", start)
                 }
-                if (data.optLong("start") != start) return@execute
-                val delta = (now - data.optLong("last")).coerceAtLeast(0)
-                data.put("duration", data.optLong("duration") + delta)
+                val delta = now - if (newSession) start else last
+                data.put("duration", SessionPolicy.add(data.optLong("duration"), delta))
                 fun add(group: String, key: String, label: String) {
                     val rows = data.optJSONObject(group) ?: JSONObject()
                     val row = rows.optJSONObject(key) ?: JSONObject()
                     row.put("name", label)
-                    row.put("duration", row.optLong("duration") + delta)
-                    if (newSession) row.put("sessions", row.optLong("sessions") + 1)
+                    row.put("duration", SessionPolicy.add(row.optLong("duration"), delta))
+                    if (newSession) row.put("sessions", SessionPolicy.add(row.optLong("sessions"), 1))
                     rows.put(key, row)
                     data.put(group, rows)
                 }
@@ -81,7 +83,7 @@ class LocalVpnStats(private val service: VpnService) {
                 data.put("locked", lockdown)
                 data.remove("sum")
                 data.remove("count")
-                if (finished) {
+                if (action == SessionPolicy.Action.FINALIZE) {
                     data.remove("start")
                     data.remove("activeCountry")
                     data.remove("activeProtocol")

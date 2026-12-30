@@ -110,7 +110,7 @@ class AmneziaActivity : QtActivity() {
         object : Handler(Looper.getMainLooper()) {
             override fun handleMessage(msg: Message) {
                 val event = msg.extractIpcMessage<ServiceEvent>()
-                Log.d(TAG, "Handle event: $event")
+                Log.d(TAG, "Handle VPN event")
                 when (event) {
                     ServiceEvent.STATUS_CHANGED -> {
                         msg.data?.getStatus()?.let { (state) ->
@@ -134,7 +134,7 @@ class AmneziaActivity : QtActivity() {
 
                     ServiceEvent.ERROR -> {
                         msg.data?.getString(MSG_ERROR)?.let { error ->
-                            Log.e(TAG, "From VpnService: $error")
+                            Log.e(TAG, "VPN service error")
                         }
                         // todo: add error reporting to Qt
                         QtAndroidController.onServiceError()
@@ -256,7 +256,7 @@ class AmneziaActivity : QtActivity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        Log.v(TAG, "onNewIntent: $intent")
+        Log.v(TAG, "onNewIntent")
         intent?.let(::processIntent)
     }
 
@@ -366,7 +366,7 @@ class AmneziaActivity : QtActivity() {
     override fun onPause() {
         setLatencyActive(false)
         // Notify Qt to stop rendering BEFORE super.onPause() destroys the EGL surface.
-        // Using a coroutine here would be too late — the surface is gone by the time
+        // Using a coroutine here would be too late вЂ” the surface is gone by the time
         // the coroutine runs. A direct synchronous call gives Qt's render thread the
         // best chance to process visible=false before surface destruction.
         if (qtInitialized.isCompleted) {
@@ -693,10 +693,10 @@ class AmneziaActivity : QtActivity() {
         require(vpnConfig.isNotBlank()) { "Blank VPN config" }
         VpnProto.get(JSONObject(vpnConfig).getString("protocol"))
     } catch (e: JSONException) {
-        Log.e(TAG, "Invalid VPN config json format: ${e.message}")
+        Log.e(TAG, "Invalid VPN config JSON")
         null
     } catch (e: IllegalArgumentException) {
-        Log.e(TAG, "Protocol not found: ${e.message}")
+        Log.e(TAG, "Protocol not found")
         null
     }
 
@@ -717,7 +717,7 @@ class AmneziaActivity : QtActivity() {
             try {
                 ContextCompat.startForegroundService(this, it)
             } catch (e: SecurityException) {
-                Log.e(TAG, "Failed to start ${proto.serviceClass.simpleName}: $e")
+                Log.e(TAG, "Failed to start VPN service")
                 QtAndroidController.onServiceError()
             }
         }
@@ -776,13 +776,13 @@ class AmneziaActivity : QtActivity() {
 
     @Suppress("unused")
     fun saveFile(fileName: String, data: String) {
-        Log.d(TAG, "Save file $fileName")
+        Log.d(TAG, "Save file")
         createFile(fileName, "text/*") { os -> os.bufferedWriter().use { it.write(data) } }
     }
 
     @Suppress("unused")
     fun saveFileBytes(fileName: String, data: ByteArray, mime: String) {
-        Log.d(TAG, "Save file $fileName, ${data.size} bytes, $mime")
+        Log.d(TAG, "Save file")
         createFile(fileName, mime) { os -> os.write(data) }
     }
 
@@ -799,14 +799,14 @@ class AmneziaActivity : QtActivity() {
                             val uri = it?.data
                             var saved = false
                             if (uri != null) {
-                                Log.v(TAG, "Save file to $uri")
+                                Log.v(TAG, "Save file to selected destination")
                                 try {
                                     contentResolver.openOutputStream(uri)?.use { os ->
                                         write(os)
                                         saved = true
                                     }
                                 } catch (e: IOException) {
-                                    Log.e(TAG, "Failed to save file $uri: $e")
+                                    Log.e(TAG, "Failed to save file")
                                 }
                             }
                             QtAndroidController.onFileSaved(saved, false)
@@ -825,12 +825,12 @@ class AmneziaActivity : QtActivity() {
 
     @Suppress("unused")
     fun shareFile(path: String, mime: String) {
-        Log.d(TAG, "Share file $path, $mime")
+        Log.d(TAG, "Share file")
         mainScope.launch {
             val uri = try {
                 FileProvider.getUriForFile(this@AmneziaActivity, FILE_PROVIDER_AUTHORITY, File(path))
             } catch (e: IllegalArgumentException) {
-                Log.e(TAG, "Failed to share file $path: $e")
+                Log.e(TAG, "Failed to share file")
                 return@launch
             }
             Intent(Intent.ACTION_SEND).apply {
@@ -903,7 +903,7 @@ class AmneziaActivity : QtActivity() {
                         }
                         u
                     }?.toString() ?: ""
-                    Log.v(TAG, "Open file: $uri")
+                    Log.v(TAG, "Open selected file")
                     if (uri.isNotEmpty()) {
                         pendingOpenFileUri = uri
                     } else {
@@ -948,7 +948,7 @@ class AmneziaActivity : QtActivity() {
 
     @Suppress("unused")
     fun getFd(fileName: String): Int {
-        Log.v(TAG, "Get fd for $fileName")
+        Log.v(TAG, "Get file descriptor")
         return blockingCall(Dispatchers.IO) {
             try {
                 val uri = Uri.parse(fileName)
@@ -959,7 +959,7 @@ class AmneziaActivity : QtActivity() {
                 }
                 pfd?.fd ?: -1
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to get fd: $e")
+                Log.e(TAG, "Failed to get fd")
                 -1
             }
         }
@@ -976,7 +976,7 @@ class AmneziaActivity : QtActivity() {
 
     @Suppress("unused")
     fun getFileName(uri: String): String {
-        Log.v(TAG, "Get file name for uri: $uri")
+        Log.v(TAG, "Get file name")
         return blockingCall {
             try {
                 contentResolver.query(Uri.parse(uri), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -985,7 +985,7 @@ class AmneziaActivity : QtActivity() {
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to get file name: $e")
+                Log.e(TAG, "Failed to get file name")
             }
             ""
         }
@@ -1113,11 +1113,12 @@ class AmneziaActivity : QtActivity() {
     }
 
     private fun flagThumbnail(uri: Uri): String {
-        val source = android.graphics.ImageDecoder.createSource(contentResolver, uri)
+        val bytes = requireNotNull(contentResolver.openInputStream(uri)).use { FlagLimits.read(it) }
+        val source = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
         val bitmap = android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val w = info.size.width
             val h = info.size.height
-            require(w > 0 && h > 0 && w.toLong() * h <= 100_000_000L)
+            require(FlagLimits.accepts(bytes.size, w, h))
             val scale = minOf(128.0 / w, 96.0 / h, 1.0)
             decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
@@ -1154,7 +1155,7 @@ class AmneziaActivity : QtActivity() {
         latencyJob = mainScope.launch {
             val manager = getSystemService(android.net.ConnectivityManager::class.java)
             if (manager == null) {
-                delayMs = -1L
+                delayMs = SessionPolicy.UNAVAILABLE
                 return@launch
             }
             fun route() = runCatching {
@@ -1168,34 +1169,37 @@ class AmneziaActivity : QtActivity() {
             while (true) {
                 val network = route()
                 if (network == null) {
-                    delayMs = -1L
-                    kotlinx.coroutines.delay(2000)
+                    delayMs = SessionPolicy.UNAVAILABLE
+                    kotlinx.coroutines.delay(SessionPolicy.OFFLINE_MS)
                     continue
                 }
                 delayMs = 0L
-                val sample = kotlinx.coroutines.withTimeoutOrNull(9500) {
+                val sample = kotlinx.coroutines.withTimeoutOrNull(SessionPolicy.BUDGET_MS + 500) {
                     kotlinx.coroutines.withContext(Dispatchers.IO) {
                         try {
-                            VpnLatency.measure(manager, tcp) ?: -1L
+                            VpnLatency.measure(manager, tcp) ?: SessionPolicy.UNAVAILABLE
                         } catch (cancel: kotlinx.coroutines.CancellationException) {
                             throw cancel
                         } catch (_: java.net.SocketTimeoutException) {
-                            -2L
+                            SessionPolicy.TIMED_OUT
                         } catch (_: Exception) {
-                            -1L
+                            SessionPolicy.UNAVAILABLE
                         }
                     }
-                } ?: -2L
+                } ?: SessionPolicy.TIMED_OUT
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (route() != network) {
                     kotlinx.coroutines.delay(400)
                     continue
                 }
                 delayMs = sample
-                val seconds = if (sample > 0) 60 else 15
+                val seconds = SessionPolicy.intervalSeconds(sample)
                 for (second in 1..seconds) {
                     kotlinx.coroutines.delay(1000)
-                    if (route() != network) break
+                    if (route() != network) {
+                        delayMs = 0L
+                        break
+                    }
                 }
             }
         }

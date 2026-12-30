@@ -159,11 +159,16 @@ Window  {
             property var totals: AmneziaStyle.settingsMap(AmneziaStyle.preferences.windowsUsage)
             function update() {
                 if (!ready) return
-                const now = Date.now()
+                const tick = SettingsController.desktopUsageTick(connected, began, last)
+                const now = tick.now
                 const data = totals
+                function add(total, increment) {
+                    const base = Number.isSafeInteger(total) && total >= 0 ? total : 0
+                    return Math.min(Number.MAX_SAFE_INTEGER, base + increment)
+                }
                 if (!data.countries) data.countries = {}
                 if (!data.protocols) data.protocols = {}
-                const start = connected && !began
+                const start = tick.start
                 if (start) {
                     began = last = now
                     const raw = ServersUiController.currentLocationCode || ""
@@ -174,22 +179,25 @@ Window  {
                         if (key === "awg") protocol = "AmneziaWG"
                         if (key === "vless") protocol = "VLESS"
                     }
-                    data.sessions = (data.sessions || 0) + 1
+                    data.sessions = add(data.sessions, 1)
                 }
-                if (began) {
-                    const dt = Math.max(0, now - last)
-                    data.duration = (data.duration || 0) + dt
+                if (tick.save) {
+                    const dt = tick.delta
+                    data.duration = add(data.duration, dt)
                     for (const [group,key] of [[data.countries,country],[data.protocols,protocol]]) {
                         const entry = group[key] || {name:key,duration:0,sessions:0}
                         if (start && group === data.countries && key !== "_")
                             entry.name = AmneziaStyle.localInfo(ServersUiController.defaultServerId,key).name || ServersUiController.defaultServerDescriptionCollapsed || key
-                        entry.duration += dt
-                        if (start) entry.sessions++
+                        entry.duration = add(entry.duration, dt)
+                        if (start) entry.sessions = add(entry.sessions, 1)
                         group[key] = entry
                     }
                     last = now
                     AmneziaStyle.preferences.windowsUsage = JSON.stringify(data)
-                    if (!connected) began = 0
+                    if (!connected) {
+                        began = 0
+                        country = protocol = ""
+                    }
                 }
                 AmneziaStyle.dashboard = Object.assign({},data,{now:now,start:began,last:last,
                     activeCountry:country,activeProtocol:protocol})
