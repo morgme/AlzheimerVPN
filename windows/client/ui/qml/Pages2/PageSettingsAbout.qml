@@ -70,8 +70,8 @@ PageType {
                 Layout.margins: 18
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: root.ru ? "AlzheimerVPN — независимый форк AmneziaVPN. В нём можно менять названия и флаги локаций на устройстве и проверять отклик сайта через VPN."
-                              : "AlzheimerVPN is an independent fork of AmneziaVPN. Customize location names and flags locally and measure website response time over VPN."
+                text: root.ru ? "AlzheimerVPN — неофициальный форк AmneziaVPN. Amnezia не гарантирует совместимость с Premium. Слишком частые запросы могут временно ограничить доступ к аккаунту."
+                              : "AlzheimerVPN is an unofficial fork of AmneziaVPN. Amnezia does not guarantee Premium compatibility. Excessive requests may temporarily restrict account access."
             }
             ButtonType {
                 visible: AmneziaStyle.expressive

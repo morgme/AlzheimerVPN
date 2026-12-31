@@ -12,7 +12,7 @@
 #include <QClipboard>
 #include <QDebug>
 #include <QSet>
-#include <QEventLoop>
+#include <QScopedValueRollback>
 #include <QFutureWatcher>
 #include <QTimer>
 
@@ -616,6 +616,16 @@ bool SubscriptionUiController::importTrialFromGateway(const QString &email)
 bool SubscriptionUiController::updateServiceFromGateway(const QString &serverId, const QString &newCountryCode, const QString &newCountryName,
                                                     bool reloadServiceConfig)
 {
+    if (reloadServiceConfig) {
+        const auto now = ApiTraffic::nowMs();
+        const QString target = serverId + "/" + m_subscriptionController->currentProtocol(serverId);
+        if (target == m_lastReloadServer && now < m_nextConfigReload) {
+            emit errorOccurred(ErrorCode::ApiRateLimitError);
+            return false;
+        }
+        m_lastReloadServer = target;
+        m_nextConfigReload = now + 10000;
+    }
     bool wasSubscriptionExpired = false;
     QString serverCountryCode = newCountryCode;
     if (const auto oldApiV2 = m_serversController->apiV2Config(serverId)) {
@@ -660,6 +670,7 @@ bool SubscriptionUiController::updateServiceFromGateway(const QString &serverId,
 
 void SubscriptionUiController::emitUpdateSuccess(bool wasSubscriptionExpired, bool reloadServiceConfig, const QString &newCountryName)
 {
+    m_accountCache = {};
     if (wasSubscriptionExpired) {
         emit subscriptionRefreshNeeded();
     }
@@ -821,22 +832,28 @@ QString SubscriptionUiController::getVpnKey()
 
 bool SubscriptionUiController::getAccountInfo(const QString &serverId, bool reload)
 {
-    if (reload) {
-        QEventLoop wait;
-        QTimer::singleShot(1000, &wait, &QEventLoop::quit);
-        wait.exec(QEventLoop::ExcludeUserInputEvents);
-    }
-    QJsonObject accountInfo;
-    ErrorCode errorCode = m_subscriptionController->getAccountInfo(serverId, accountInfo);
-    if (errorCode != ErrorCode::NoError) {
-        emit errorOccurred(errorCode);
-        return false;
-    }
-
+    if (m_loadingAccount) return false;
+    QScopedValueRollback<bool> loading(m_loadingAccount, true);
     const auto apiV2 = m_serversController->apiV2Config(serverId);
     if (!apiV2.has_value()) {
         emit errorOccurred(ErrorCode::InternalError);
         return false;
+    }
+    const auto profile = apiV2->toJson();
+    QJsonObject accountInfo;
+    if (reload || !m_accountCache.lookup(serverId, profile, accountInfo)) {
+        m_accountCache = {};
+        const ErrorCode errorCode = m_subscriptionController->getAccountInfo(serverId, accountInfo);
+        if (errorCode != ErrorCode::NoError) {
+            emit errorOccurred(errorCode);
+            return false;
+        }
+        const auto current = m_serversController->apiV2Config(serverId);
+        if (!current || current->toJson() != profile || accountInfo.isEmpty()) {
+            emit errorOccurred(ErrorCode::ApiConfigDownloadError);
+            return false;
+        }
+        m_accountCache.store(serverId, profile, accountInfo);
     }
     m_apiAccountInfoModel->updateModel(accountInfo, apiV2->toJson());
 

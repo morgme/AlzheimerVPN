@@ -31,7 +31,7 @@ gradle.write_text(script.replace(signing, "signingConfig = null"), encoding="utf
 text = manifest.read_text(encoding="utf-8")
 if 'android:versionCode="2211"' not in text:
     raise ValueError("Build the matching Android release first")
-manifest.write_text(text.replace('android:versionCode="2211"', 'android:versionCode="2216"'), encoding="utf-8")
+manifest.write_text(text.replace('android:versionCode="2211"', 'android:versionCode="2218"'), encoding="utf-8")
 with ZipFile(release) as archive:
     for library in ("libwg-go.so", "libwg.so", "libwg-quick.so"):
         (target / "libs/arm64-v8a" / library).write_bytes(archive.read("lib/arm64-v8a/" + library))

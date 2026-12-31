@@ -16,6 +16,7 @@
 #include "ui/models/api/apiBenefitsModel.h"
 #include "ui/models/api/apiServicesModel.h"
 #include "ui/models/api/apiAccountInfoModel.h"
+#include "core/controllers/apiTrafficPolicy.h"
 #include "ui/models/api/apiCountryModel.h"
 #include "ui/models/api/apiDevicesModel.h"
 
@@ -160,6 +161,10 @@ private:
 
     QList<QString> m_qrCodes;
     QString m_vpnKey;
+    ApiTraffic::AccountCache m_accountCache;
+    bool m_loadingAccount = false;
+    QString m_lastReloadServer;
+    qint64 m_nextConfigReload = 0;
 
     ServersController* m_serversController;
     ApiServicesModel* m_apiServicesModel;

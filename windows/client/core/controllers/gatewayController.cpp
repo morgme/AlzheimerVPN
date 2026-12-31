@@ -1,4 +1,5 @@
 #include "gatewayController.h"
+#include "apiTrafficPolicy.h"
 
 #include <QDebug>
 #include <QEventLoop>
@@ -160,6 +161,10 @@ QPair<amnezia::ErrorCode, QByteArray> GatewayController::executePost(const QStri
     const QByteArray payload = QJsonDocument(apiPayload).toJson(QJsonDocument::Compact);
     const QByteArray optionsJson = QJsonDocument(options).toJson(QJsonDocument::Compact);
 
+    static ApiTraffic::Budget budget;
+    if (!budget.acquire(m_gatewayEndpoint))
+        return qMakePair(amnezia::ErrorCode::ApiRateLimitError, QByteArray());
+
     agw_result result = agw_post(m_client, path.toUtf8().constData(), payload.constData(), optionsJson.constData(), 0);
 
     QByteArray responseBody;
@@ -173,10 +178,15 @@ QPair<amnezia::ErrorCode, QByteArray> GatewayController::executePost(const QStri
     const int code = result.code;
     agw_result_free(&result);
 
+    const auto error = mapResultCode(code, responseBody);
+    if (error == amnezia::ErrorCode::ApiRateLimitError) {
+        const auto body = QJsonDocument::fromJson(responseBody).object();
+        budget.pause(m_gatewayEndpoint, ApiTraffic::retryMs(body));
+    }
     logAgwTrace(path, code, trace);
     persistState();
 
-    return qMakePair(mapResultCode(code, responseBody), responseBody);
+    return qMakePair(error, responseBody);
 }
 
 amnezia::ErrorCode GatewayController::mapResultCode(const int code, const QByteArray &responseBody)

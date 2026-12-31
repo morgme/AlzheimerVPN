@@ -137,6 +137,13 @@ ColumnLayout {
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: 18 }
             spacing: 12
             H3TextType { text: root.ru ? "Обновление API" : "Refresh API" }
+            BodyTextType {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: AmneziaStyle.color.textSecondary
+                text: root.ru ? "Неофициальный клиент. Частые запросы могут временно ограничить доступ к Premium."
+                              : "Unofficial client. Frequent requests may temporarily restrict Premium access."
+            }
             ListItemType {
                 Layout.fillWidth: true
                 text: root.ru ? "Обновить подписку" : "Refresh subscription"

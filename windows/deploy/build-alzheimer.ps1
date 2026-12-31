@@ -59,7 +59,10 @@ if ($Android11) {
     } finally {
         Pop-Location
     }
-    Copy-Item -LiteralPath "$android/build/outputs/apk/oss/release/android11-oss-release.apk" -Destination $apk
+    $unsigned = "$android/build/outputs/apk/oss/release/android11-oss-release-unsigned.apk"
+    & "$PSScriptRoot/sign-alzheimer.ps1" -InputApk $unsigned
+    if ($LASTEXITCODE) { throw 'Android release signing failed' }
+    return
 } else {
     Copy-Item -LiteralPath "$android/AmneziaVPN.apk" -Destination $apk
 }

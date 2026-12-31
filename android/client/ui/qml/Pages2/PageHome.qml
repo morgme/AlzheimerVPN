@@ -39,10 +39,13 @@ PageType {
     }
 
     property bool refreshing: false
+    Timer { id: refreshCooldown; interval: 10000 }
     function reloadPremium(config) {
         const server = ServersUiController.defaultServerId
         if (!server || !ServersUiController.isDefaultServerFromApi || refreshing || ConnectionController.isConnectionInProgress) return
         if (config && ConnectionController.isConnected) return
+        if (refreshCooldown.running) return
+        refreshCooldown.start()
         refreshing = true
         PageController.showBusyIndicator(true)
         try {
@@ -172,7 +175,7 @@ PageType {
             HomeDashboard {
                 id: dashboard
                 protocol: root.apiCurrentProtocol
-                refreshing: root.refreshing
+                refreshing: root.refreshing || refreshCooldown.running
                 onReloadRequested: function(config) {
                     if (!config) { root.reloadPremium(false); return }
                     const id = ServersUiController.defaultServerId
